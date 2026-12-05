@@ -1,32 +1,32 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUp,
   Briefcase,
   Building2,
-  CalendarCheck2,
   CalendarDays,
   Check,
   ChevronDown,
-  ClipboardList,
   Clock,
   Copy,
+  DollarSign,
   Download,
   HelpCircle,
-  MessageCircle,
+  Mail,
+  Percent,
   PhoneCall,
   PhoneIncoming,
-  Scissors,
-  ShieldCheck,
+  PhoneMissed,
   Sparkles,
-  Wrench,
+  TrendingUp,
 } from 'lucide-react';
 import type { CutoutState } from '../ansly/assets';
 import {
+  ASSESSMENT_BENEFITS,
+  ASSESSMENT_HESITATIONS,
   FAQ_ITEMS,
-  HOW_IT_WORKS_STEPS,
-  VERTICAL_SOLUTIONS,
-  type VerticalId,
+  type SampleCallId,
 } from '../ansly/data';
 import {
   computeCallBrief,
@@ -34,12 +34,29 @@ import {
   type GreetingTone,
   type PlannerPreset,
 } from '../ansly/planner';
+import { WorkflowSection } from './WorkflowSection';
+import { HvacScenariosSection } from './HvacScenariosSection';
+import { BenefitsTimelineSection } from './BenefitsTimelineSection';
 import { IntegrationsSection } from './IntegrationsSection';
+import { BusinessControlSection } from './BusinessControlSection';
+
+export interface AssessmentState {
+  selectedBenefits: string[];
+  customBenefit: string;
+  selectedHesitations: string[];
+  customHesitation: string;
+  shareConsent: boolean;
+}
 
 interface MarketingSectionsProps {
   cutouts: CutoutState;
+  assessment: AssessmentState;
+  onAssessmentChange: (next: AssessmentState) => void;
+  onPlayScenarioAudio: (callId: SampleCallId) => void;
   onOpenIntegrationsDemo: () => void;
-  onOpenTrial: () => void;
+  onOpenConsultation: () => void;
+  onOpenPrivacy: () => void;
+  onOpenTerms: () => void;
   onScrollTop: () => void;
 }
 
@@ -49,24 +66,101 @@ const TONE_OPTIONS: { id: GreetingTone; label: string }[] = [
   { id: 'executive', label: 'Executive Desk' },
 ];
 
+const SPRING_SETTLE = { type: 'spring', stiffness: 135, damping: 22 } as const;
+
+function AnimatedMetricNumber({
+  value,
+  decimals = 0,
+  prefix = '',
+  suffix = '',
+}: {
+  value: number;
+  decimals?: number;
+  prefix?: string;
+  suffix?: string;
+}) {
+  const reduceMotion = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  const currentRef = useRef(value);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      currentRef.current = value;
+      setDisplay(value);
+      return;
+    }
+    const startVal = currentRef.current;
+    const targetVal = value;
+    if (Math.abs(targetVal - startVal) < 0.001) {
+      setDisplay(targetVal);
+      return;
+    }
+
+    const duration = 320;
+    const startTime = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = startVal + (targetVal - startVal) * eased;
+      currentRef.current = next;
+      setDisplay(next);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        currentRef.current = targetVal;
+        setDisplay(targetVal);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, reduceMotion]);
+
+  const formatted =
+    decimals > 0
+      ? Number(display.toFixed(decimals)).toLocaleString('en-US', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: decimals,
+        })
+      : Math.round(display).toLocaleString('en-US');
+
+  return (
+    <>
+      {prefix}
+      {formatted}
+      {suffix}
+    </>
+  );
+}
+
 export function MarketingSections({
   cutouts,
+  assessment,
+  onAssessmentChange,
+  onPlayScenarioAudio,
   onOpenIntegrationsDemo,
-  onOpenTrial,
+  onOpenConsultation,
+  onOpenPrivacy,
+  onOpenTerms,
   onScrollTop,
 }: MarketingSectionsProps) {
-  const [activeStepIdx, setActiveStepIdx] = useState(0);
-  const [activeVerticalId, setActiveVerticalId] = useState<VerticalId>('home-services');
+  const reduceMotion = useReducedMotion();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  // Executive Call Coverage Studio state (live reactive!)
-  const [activePresetId, setActivePresetId] = useState<string>('hvac');
-  const [businessName, setBusinessName] = useState('');
-  const [callsPerDay, setCallsPerDay] = useState(15);
-  const [minutesPerCall, setMinutesPerCall] = useState(3);
-  const [daysPerMonth, setDaysPerMonth] = useState(22);
-  const [tone, setTone] = useState<GreetingTone>('warm');
-  const [briefCreated, setBriefCreated] = useState(false);
+  // Section 10: HVAC Business Impact Calculator state (default Small HVAC team)
+  const defaultPreset = PLANNER_PRESETS[1];
+  const [activePresetId, setActivePresetId] = useState<string>(defaultPreset.id);
+  const [businessName, setBusinessName] = useState(defaultPreset.businessName);
+  const [callsPerDay, setCallsPerDay] = useState(defaultPreset.callsPerDay);
+  const [daysPerMonth, setDaysPerMonth] = useState(defaultPreset.daysPerMonth);
+  const [minutesPerCall, setMinutesPerCall] = useState(defaultPreset.minutesPerCall);
+  const [missedCallPct, setMissedCallPct] = useState(defaultPreset.missedCallPct);
+  const [recoverablePct, setRecoverablePct] = useState(defaultPreset.recoverablePct);
+  const [conversionRatePct, setConversionRatePct] = useState(defaultPreset.conversionRatePct);
+  const [avgJobRevenue, setAvgJobRevenue] = useState(defaultPreset.avgJobRevenue);
+  const [tone, setTone] = useState<GreetingTone>(defaultPreset.tone);
   const [copiedScript, setCopiedScript] = useState(false);
 
   const briefResult = computeCallBrief({
@@ -74,26 +168,29 @@ export function MarketingSections({
     callsPerDay,
     minutesPerCall,
     daysPerMonth,
+    missedCallPct,
+    recoverablePct,
+    conversionRatePct,
+    avgJobRevenue,
     tone,
   });
-
-  const activeVertical =
-    VERTICAL_SOLUTIONS.find((v) => v.id === activeVerticalId) || VERTICAL_SOLUTIONS[0];
-  const verticalCutout = cutouts.main[activeVertical.imageKey];
 
   const handleSelectPreset = (preset: PlannerPreset) => {
     setActivePresetId(preset.id);
     setBusinessName(preset.businessName);
     setCallsPerDay(preset.callsPerDay);
-    setMinutesPerCall(preset.minutesPerCall);
     setDaysPerMonth(preset.daysPerMonth);
+    setMinutesPerCall(preset.minutesPerCall);
+    setMissedCallPct(preset.missedCallPct);
+    setRecoverablePct(preset.recoverablePct);
+    setConversionRatePct(preset.conversionRatePct);
+    setAvgJobRevenue(preset.avgJobRevenue);
     setTone(preset.tone);
-    setBriefCreated(true);
   };
 
   const handlePlannerSubmit = (e: FormEvent) => {
     e.preventDefault();
-    setBriefCreated(true);
+    onOpenConsultation();
   };
 
   const handleCopyGreeting = async () => {
@@ -112,192 +209,97 @@ export function MarketingSections({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${briefResult.cleanBusinessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-ansly-brief.txt`;
+    link.download = `${briefResult.cleanBusinessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-ansly-worksheet.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
   };
 
+  const toggleBenefit = (item: string) => {
+    const exists = assessment.selectedBenefits.includes(item);
+    onAssessmentChange({
+      ...assessment,
+      selectedBenefits: exists
+        ? assessment.selectedBenefits.filter((b) => b !== item)
+        : [...assessment.selectedBenefits, item],
+    });
+  };
+
+  const toggleHesitation = (item: string) => {
+    const exists = assessment.selectedHesitations.includes(item);
+    onAssessmentChange({
+      ...assessment,
+      selectedHesitations: exists
+        ? assessment.selectedHesitations.filter((h) => h !== item)
+        : [...assessment.selectedHesitations, item],
+    });
+  };
+
   return (
     <>
-      {/* How It Works */}
-      <section
-        id="how-it-works"
-        data-section-id="how-it-works"
-        className="site-section"
-        aria-labelledby="how-heading"
-      >
-        <div className="site-container">
-          <div className="section-head">
-            <span className="section-eyebrow">How it works</span>
-            <h2 id="how-heading" className="section-title">
-              From first ring to booked visit.
-            </h2>
-            <p className="section-sub">
-              Jamie calls with a broken AC. Ansly takes the repair details and finds a time for a technician.
-            </p>
-          </div>
+      {/* SECTION 05: How It Works */}
+      <WorkflowSection />
 
-          <div className="steps-grid">
-            {HOW_IT_WORKS_STEPS.map((item, idx) => {
-              const active = activeStepIdx === idx;
-              const StepIcon = idx === 0 ? PhoneCall : idx === 1 ? ClipboardList : CalendarCheck2;
-              return (
-                <button
-                  key={item.step}
-                  type="button"
-                  className={`glass-surface step-card${active ? ' active' : ''}`}
-                  onClick={() => setActiveStepIdx(idx)}
-                >
-                  <div className="step-card-top">
-                    <div className="step-num-group">
-                      <span className="step-icon-tile">
-                        <StepIcon size={17} />
-                      </span>
-                      <span className="step-num">{item.step}</span>
-                    </div>
-                    <span className="mini-badge">{item.tag}</span>
-                  </div>
-                  <h3 className="step-title">{item.title}</h3>
-                  <p className="step-desc">{item.description}</p>
-                  <div className="step-quote">
-                    <PhoneIncoming size={14} />
-                    <span>{item.sampleLine}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      {/* SECTION 06: Real HVAC Conversations (8 Scenarios) */}
+      <HvacScenariosSection cutouts={cutouts} onPlaySampleAudio={onPlayScenarioAudio} />
 
-      {/* In Your Business / Solutions */}
-      <section
-        id="solutions"
-        data-section-id="solutions"
-        className="site-section"
-        aria-labelledby="solutions-heading"
-      >
-        <div className="site-container">
-          <div className="section-head">
-            <span className="section-eyebrow">In your business</span>
-            <h2 id="solutions-heading" className="section-title">
-              Every caller has a different question.
-            </h2>
-            <div className="vertical-tabs" role="tablist" aria-label="Business categories">
-              {VERTICAL_SOLUTIONS.map((vert) => {
-                const VertIcon =
-                  vert.id === 'home-services'
-                    ? Wrench
-                    : vert.id === 'salons-studios'
-                      ? Scissors
-                      : Briefcase;
-                return (
-                  <button
-                    key={vert.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={vert.id === activeVerticalId}
-                    className={`demo-tab-btn${vert.id === activeVerticalId ? ' active' : ''}`}
-                    onClick={() => setActiveVerticalId(vert.id)}
-                  >
-                    <VertIcon size={15} />
-                    <span>{vert.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+      {/* SECTION 07: Business Benefits Timeline */}
+      <BenefitsTimelineSection />
 
-          <div className="solutions-stage glass-surface">
-            <div className="solutions-visual">
-              <div className="solutions-backdrop-word" aria-hidden="true">
-                {activeVertical.label.split(' ')[0].toUpperCase()}
-              </div>
-              <img
-                src={verticalCutout.url}
-                alt={activeVertical.label}
-                className="solutions-cutout-img"
-              />
-            </div>
-
-            <div className="solutions-dialogue">
-              <div className="dialogue-bubble caller">
-                <span className="mini-badge icon-badge">
-                  <MessageCircle size={12} />
-                  <span>Caller asks</span>
-                </span>
-                <p>{activeVertical.callerQuote}</p>
-              </div>
-
-              <div className="dialogue-bubble ansly">
-                <span className="mini-badge icon-badge">
-                  <PhoneCall size={12} />
-                  <span>Ansly responds</span>
-                </span>
-                <p>{activeVertical.anslyQuestion}</p>
-              </div>
-
-              <div className="sub-card">
-                <div className="sub-card-head">
-                  <Sparkles size={16} />
-                  <span>{activeVertical.recordTitle}</span>
-                </div>
-                <p className="trio-copy" style={{ marginBottom: 10 }}>
-                  {activeVertical.recordDetails}
-                </p>
-                <div className="captured-fields">
-                  {activeVertical.capturedFields.map((f) => (
-                    <div key={f.label} className="captured-pill">
-                      <span>{f.label}:</span>
-                      <strong>{f.value}</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Circular Workflow Integrations & Business Control Rules */}
+      {/* SECTION 08: Integrations Ecosystem (STRICTLY LOCKED) */}
       <IntegrationsSection
         sidekickUrl={cutouts.sidekick.url}
         onOpenIntegrationsDemo={onOpenIntegrationsDemo}
       />
 
-      {/* Executive Call Coverage Studio / Pricing */}
+      {/* SECTION 09: Business Control & Customization */}
+      <BusinessControlSection />
+
+      {/* SECTION 10: Business Impact Calculator */}
       <section
-        id="pricing"
+        id="business-impact"
         data-section-id="pricing"
         className="site-section"
         aria-labelledby="planner-heading"
       >
         <div className="site-container">
-          <div className="section-head">
-            <span className="section-eyebrow">Call coverage studio</span>
-            <h2 id="planner-heading" className="section-title">
-              Plan your call coverage.
+          <motion.div
+            className="section-head"
+            initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={SPRING_SETTLE}
+          >
+            <span className="section-eyebrow">Business impact worksheet</span>
+            <h2 id="planner-heading" className="section-title" style={{ textWrap: 'balance' }}>
+              Let’s put your business into the equation.
             </h2>
             <p className="section-sub">
-              Pick a business preset or slide your daily call volume to preview real-time hours saved, capacity load, and a custom greeting script.
+              Pick an HVAC shop profile or enter your own assumptions to explore monthly call workload and illustrative missed-call recovery.
             </p>
-          </div>
+          </motion.div>
 
-          <div className="planner-grid">
+          <motion.div
+            className="planner-grid"
+            initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{ ...SPRING_SETTLE, delay: 0.08 }}
+          >
             <form className="glass-surface planner-form executive" onSubmit={handlePlannerSubmit}>
               <div className="planner-card-header">
-                <h3 className="workspace-title">Coverage configurator</h3>
-                <span className="mini-badge">Live calculation</span>
+                <h3 className="workspace-title">Shop assumptions</h3>
+                <span className="mini-badge">All 7 inputs live</span>
               </div>
 
-              {/* Quick Business Presets */}
-              <div className="planner-presets" role="group" aria-label="Quick business presets">
+              {/* 4 HVAC Presets */}
+              <div className="planner-presets" role="group" aria-label="HVAC shop presets">
                 {PLANNER_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
+                    data-testid={`preset-${preset.id}`}
                     className={`planner-preset-btn${activePresetId === preset.id ? ' active' : ''}`}
                     onClick={() => handleSelectPreset(preset)}
                   >
@@ -309,28 +311,28 @@ export function MarketingSections({
               <label className="planner-field">
                 <span className="planner-label-icon">
                   <Building2 size={14} />
-                  <span>Business name</span>
+                  <span>HVAC business name (for sample greeting)</span>
                 </span>
                 <input
                   type="text"
                   value={businessName}
                   onChange={(e) => {
-                    setActivePresetId('');
+                    setActivePresetId('custom');
                     setBusinessName(e.target.value);
                   }}
-                  placeholder="e.g. Cherry Hill Heating & Cooling"
+                  placeholder="e.g. Northline Heating & Air"
                 />
               </label>
 
-              {/* Interactive Range Sliders */}
+              {/* 7 Interactive Calculation Sliders */}
               <div className="planner-sliders-stack">
                 <div className="slider-control-row">
                   <div className="slider-label-row">
                     <span className="planner-label-icon">
                       <PhoneIncoming size={14} />
-                      <span>Incoming calls / day</span>
+                      <span>1. Incoming calls per day</span>
                     </span>
-                    <strong className="slider-val-pill">{callsPerDay} calls</strong>
+                    <strong className="slider-val-pill">{callsPerDay} / day</strong>
                   </div>
                   <input
                     type="range"
@@ -340,7 +342,7 @@ export function MarketingSections({
                     aria-label="Incoming calls per day"
                     className="planner-range"
                     onChange={(e) => {
-                      setActivePresetId('');
+                      setActivePresetId('custom');
                       setCallsPerDay(Number(e.target.value));
                     }}
                   />
@@ -349,30 +351,8 @@ export function MarketingSections({
                 <div className="slider-control-row">
                   <div className="slider-label-row">
                     <span className="planner-label-icon">
-                      <Clock size={14} />
-                      <span>Average call duration</span>
-                    </span>
-                    <strong className="slider-val-pill">{minutesPerCall} min</strong>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={15}
-                    value={minutesPerCall}
-                    aria-label="Minutes per call"
-                    className="planner-range"
-                    onChange={(e) => {
-                      setActivePresetId('');
-                      setMinutesPerCall(Number(e.target.value));
-                    }}
-                  />
-                </div>
-
-                <div className="slider-control-row">
-                  <div className="slider-label-row">
-                    <span className="planner-label-icon">
                       <CalendarDays size={14} />
-                      <span>Coverage days / month</span>
+                      <span>2. Operating days per month</span>
                     </span>
                     <strong className="slider-val-pill">{daysPerMonth} days</strong>
                   </div>
@@ -381,23 +361,133 @@ export function MarketingSections({
                     min={1}
                     max={31}
                     value={daysPerMonth}
-                    aria-label="Days per month"
+                    aria-label="Operating days per month"
                     className="planner-range"
                     onChange={(e) => {
-                      setActivePresetId('');
+                      setActivePresetId('custom');
                       setDaysPerMonth(Number(e.target.value));
+                    }}
+                  />
+                </div>
+
+                <div className="slider-control-row">
+                  <div className="slider-label-row">
+                    <span className="planner-label-icon">
+                      <Clock size={14} />
+                      <span>3. Average call duration (min)</span>
+                    </span>
+                    <strong className="slider-val-pill">{minutesPerCall} min</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    value={minutesPerCall}
+                    aria-label="Average call duration in minutes"
+                    className="planner-range"
+                    onChange={(e) => {
+                      setActivePresetId('custom');
+                      setMinutesPerCall(Number(e.target.value));
+                    }}
+                  />
+                </div>
+
+                <div className="slider-control-row">
+                  <div className="slider-label-row">
+                    <span className="planner-label-icon">
+                      <PhoneMissed size={14} />
+                      <span>4. Estimated missed-call rate (%)</span>
+                    </span>
+                    <strong className="slider-val-pill">{missedCallPct}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={missedCallPct}
+                    aria-label="Estimated missed-call rate percentage"
+                    className="planner-range"
+                    onChange={(e) => {
+                      setActivePresetId('custom');
+                      setMissedCallPct(Number(e.target.value));
+                    }}
+                  />
+                </div>
+
+                <div className="slider-control-row">
+                  <div className="slider-label-row">
+                    <span className="planner-label-icon">
+                      <Percent size={14} />
+                      <span>5. Assumed recoverable-call rate (%)</span>
+                    </span>
+                    <strong className="slider-val-pill">{recoverablePct}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={recoverablePct}
+                    aria-label="Assumed recoverable-call rate percentage"
+                    className="planner-range"
+                    onChange={(e) => {
+                      setActivePresetId('custom');
+                      setRecoverablePct(Number(e.target.value));
+                    }}
+                  />
+                </div>
+
+                <div className="slider-control-row">
+                  <div className="slider-label-row">
+                    <span className="planner-label-icon">
+                      <TrendingUp size={14} />
+                      <span>6. Recovered call-to-job conversion rate (%)</span>
+                    </span>
+                    <strong className="slider-val-pill">{conversionRatePct}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={conversionRatePct}
+                    aria-label="Recovered call to job conversion rate percentage"
+                    className="planner-range"
+                    onChange={(e) => {
+                      setActivePresetId('custom');
+                      setConversionRatePct(Number(e.target.value));
+                    }}
+                  />
+                </div>
+
+                <div className="slider-control-row">
+                  <div className="slider-label-row">
+                    <span className="planner-label-icon">
+                      <DollarSign size={14} />
+                      <span>7. Average revenue per job ($)</span>
+                    </span>
+                    <strong className="slider-val-pill">${avgJobRevenue.toLocaleString()}</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={100}
+                    max={2500}
+                    step={10}
+                    value={avgJobRevenue}
+                    aria-label="Average revenue per job in dollars"
+                    className="planner-range"
+                    onChange={(e) => {
+                      setActivePresetId('custom');
+                      setAvgJobRevenue(Number(e.target.value));
                     }}
                   />
                 </div>
               </div>
 
-              {/* Greeting Voice Tone Selector */}
               <div className="planner-tone-block">
                 <span className="planner-label-icon" style={{ fontSize: 13.5, fontWeight: 500 }}>
                   <Sparkles size={14} />
-                  <span>AI voice style</span>
+                  <span>Sample greeting voice style</span>
                 </span>
-                <div className="planner-tone-pills" role="radiogroup" aria-label="AI greeting voice style">
+                <div className="planner-tone-pills" role="radiogroup" aria-label="AI greeting style">
                   {TONE_OPTIONS.map((t) => {
                     const selected = tone === t.id;
                     return (
@@ -415,99 +505,93 @@ export function MarketingSections({
                   })}
                 </div>
               </div>
-
-              <div className="planner-actions">
-                <button type="submit" className="light-pill-btn">
-                  <span>Lock coverage brief</span>
-                  <ArrowRight size={16} />
-                </button>
-                <span className="privacy-note">Calculated locally in browser · Instant export</span>
-              </div>
             </form>
 
-            {/* Executive Coverage Brief Output */}
+            {/* Right Output Column */}
             <div className="glass-surface planner-output executive" aria-live="polite">
               <div className="planner-output-head">
                 <div>
-                  <span className="mini-badge">
-                    {briefCreated ? 'Custom brief locked' : 'Live coverage projection'}
-                  </span>
+                  <span className="mini-badge">Assumption-based illustration</span>
                   <h3 className="workspace-title" style={{ marginTop: 8 }}>
                     {briefResult.cleanBusinessName}
                   </h3>
                 </div>
-
-                <div className="coverage-gauge-wrap">
-                  <div className="coverage-ring" aria-hidden="true">
-                    <svg viewBox="0 0 44 44" className="coverage-ring-svg">
-                      <circle cx="22" cy="22" r="18" className="coverage-ring-track" />
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        className="coverage-ring-fill"
-                        strokeDasharray={`${(briefResult.coverageUtilizationPct / 100) * 113.1} 113.1`}
-                      />
-                    </svg>
-                    <span className="coverage-ring-pct">{briefResult.coverageUtilizationPct}%</span>
-                  </div>
-                  <span className="tier-pill">{briefResult.recommendedPlan} coverage</span>
-                </div>
               </div>
 
-              {/* 4-Card Executive Metric Grid */}
+              {/* 5 Exact Formula Outputs */}
               <div className="metrics-quad">
                 <div className="metric-box">
                   <span className="metric-label-row">
                     <PhoneCall size={13} />
                     <span>Monthly calls</span>
                   </span>
-                  <strong data-testid="monthly-calls">{briefResult.monthlyCalls.toLocaleString()}</strong>
+                  <strong data-testid="calc-monthly-calls">
+                    <AnimatedMetricNumber value={briefResult.monthlyCalls} />
+                  </strong>
+                  <em className="metric-sub-note">calls / day × operating days</em>
                 </div>
+
                 <div className="metric-box">
                   <span className="metric-label-row">
                     <Clock size={13} />
-                    <span>Monthly minutes</span>
+                    <span>Est. monthly call workload</span>
                   </span>
-                  <strong data-testid="monthly-minutes">{briefResult.monthlyMinutes.toLocaleString()}</strong>
+                  <strong data-testid="calc-workload-hours">
+                    <AnimatedMetricNumber
+                      value={briefResult.monthlyCallWorkloadHours}
+                      decimals={1}
+                      suffix=" hrs"
+                    />
+                  </strong>
+                  <em className="metric-sub-note">
+                    {briefResult.monthlyMinutes.toLocaleString()} min · not guaranteed savings
+                  </em>
                 </div>
+
                 <div className="metric-box">
                   <span className="metric-label-row">
-                    <Sparkles size={13} />
-                    <span>Time returned</span>
+                    <PhoneMissed size={13} />
+                    <span>Potential recovered calls</span>
                   </span>
-                  <strong>{briefResult.hoursSaved} hrs</strong>
-                  <em className="metric-sub-note">~{briefResult.weeklyHoursSaved} hrs/wk</em>
+                  <strong data-testid="calc-recovered-calls">
+                    <AnimatedMetricNumber value={briefResult.potentialRecoveredCalls} decimals={1} />
+                  </strong>
+                  <em className="metric-sub-note">missed rate × recoverable %</em>
                 </div>
+
                 <div className="metric-box">
                   <span className="metric-label-row">
-                    <ShieldCheck size={13} />
-                    <span>Calls rescued</span>
+                    <Briefcase size={13} />
+                    <span>Potential additional jobs</span>
                   </span>
-                  <strong>{briefResult.missedCallsPrevented}</strong>
-                  <em className="metric-sub-note">First-ring pickup</em>
+                  <strong data-testid="calc-additional-jobs">
+                    <AnimatedMetricNumber value={briefResult.potentialAdditionalJobs} decimals={1} />
+                  </strong>
+                  <em className="metric-sub-note">recovered calls × conversion %</em>
                 </div>
               </div>
 
-              {/* Capacity Headroom Bar */}
-              <div className="capacity-bar-card">
-                <div className="capacity-bar-top">
-                  <span>{briefResult.recommendedPlan} tier headroom</span>
-                  <strong>{briefResult.coverageUtilizationPct}% utilized</strong>
-                </div>
-                <div className="capacity-bar-track">
-                  <div
-                    className="capacity-bar-fill"
-                    style={{ width: `${briefResult.coverageUtilizationPct}%` }}
+              <div className="metric-box revenue-opportunity-box">
+                <span className="metric-label-row">
+                  <DollarSign size={14} />
+                  <span>Illustrative revenue opportunity (not actual bookings or profit)</span>
+                </span>
+                <strong data-testid="calc-revenue-opportunity">
+                  <AnimatedMetricNumber
+                    value={briefResult.illustrativeRevenueOpportunity}
+                    prefix="$"
                   />
-                </div>
+                </strong>
+                <em className="metric-sub-note">
+                  Derived strictly from your entered assumptions ({briefResult.potentialAdditionalJobs} potential jobs × ${avgJobRevenue.toLocaleString()} avg job).
+                </em>
               </div>
 
               <div className="sub-card">
                 <div className="sub-card-head" style={{ justifyContent: 'space-between' }}>
                   <span className="planner-label-icon">
                     <Sparkles size={15} />
-                    <span>Generated AI Greeting ({tone})</span>
+                    <span>Sample HVAC Greeting ({tone})</span>
                   </span>
                   <button
                     type="button"
@@ -521,22 +605,26 @@ export function MarketingSections({
                 <p className="greeting-preview">{briefResult.greetingScript}</p>
               </div>
 
+              <p className="privacy-note">
+                Disclosure: Figures are planning estimates based solely on your sliders—real outcomes depend on call mix, seasonality, pricing, and dispatch capacity.
+              </p>
+
               <div className="planner-output-actions">
                 <button type="button" className="light-pill-btn" onClick={handleDownloadBrief}>
                   <Download size={16} />
-                  <span>Download brief (.txt)</span>
+                  <span>Download worksheet (.txt)</span>
                 </button>
-                <button type="button" className="ghost-action-btn" onClick={onOpenTrial}>
-                  <Check size={16} />
-                  <span>Test this greeting live</span>
+                <button type="button" className="ghost-action-btn" onClick={onOpenConsultation}>
+                  <span>Review with ScaleCraft</span>
+                  <ArrowRight size={15} />
                 </button>
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
       </section>
 
-      {/* Common Questions + Footer */}
+      {/* SECTION 11: 12-Item HVAC Owner FAQ */}
       <section
         id="faq"
         data-section-id="faq"
@@ -544,12 +632,18 @@ export function MarketingSections({
         aria-labelledby="faq-heading"
       >
         <div className="site-container">
-          <div className="section-head">
+          <motion.div
+            className="section-head"
+            initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={SPRING_SETTLE}
+          >
             <span className="section-eyebrow">Common questions</span>
             <h2 id="faq-heading" className="section-title">
               Straight answers before you try it.
             </h2>
-          </div>
+          </motion.div>
 
           <div className="faq-list">
             {FAQ_ITEMS.map((item, idx) => {
@@ -570,17 +664,159 @@ export function MarketingSections({
                       size={18}
                       style={{
                         transform: open ? 'rotate(180deg)' : 'none',
-                        transition: 'transform 0.22s',
+                        transition: 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
                         flexShrink: 0,
                       }}
                     />
                   </button>
-                  {open && <p className="faq-answer">{item.answer}</p>}
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                        style={{ overflow: 'hidden' }}
+                      >
+                        <p className="faq-answer">{item.answer}</p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}
           </div>
+        </div>
+      </section>
 
+      {/* SECTION 12 & 13: Personal Assessment, Consultation CTA & Footer */}
+      <section
+        id="assessment"
+        data-section-id="assessment"
+        className="site-section assessment-section"
+        aria-labelledby="assessment-heading"
+      >
+        <div className="site-container">
+          <motion.div
+            className="section-head"
+            initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={SPRING_SETTLE}
+          >
+            <span className="section-eyebrow">Self-evaluation &amp; consultation</span>
+            <h2 id="assessment-heading" className="section-title" style={{ textWrap: 'balance' }}>
+              Forget our opinion. What’s yours?
+            </h2>
+            <p className="section-sub">
+              Jot down what sounds helpful—and what still gives you pause. Answering is completely optional; you can book a 20-minute consultation directly at any time.
+            </p>
+          </motion.div>
+
+          <motion.div
+            className="glass-surface assessment-card"
+            initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.98 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{ ...SPRING_SETTLE, delay: 0.08 }}
+          >
+            <div className="assessment-grid">
+              {/* Optional Question 1 */}
+              <div className="sub-card">
+                <h3 className="settings-pane-title" style={{ marginBottom: 10 }}>
+                  1. Where do you think Ansly could benefit your business? (Optional)
+                </h3>
+                <div className="assessment-chips">
+                  {ASSESSMENT_BENEFITS.map((item) => {
+                    const selected = assessment.selectedBenefits.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`assessment-chip${selected ? ' selected' : ''}`}
+                        onClick={() => toggleBenefit(item)}
+                      >
+                        {selected && <Check size={13} />}
+                        <span>{item}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="text"
+                  value={assessment.customBenefit}
+                  onChange={(e) =>
+                    onAssessmentChange({ ...assessment, customBenefit: e.target.value })
+                  }
+                  placeholder="Optional custom note (e.g. Friday afternoon dispatch spikes)…"
+                  aria-label="Custom benefit note"
+                  className="assessment-input"
+                />
+              </div>
+
+              {/* Optional Question 2 */}
+              <div className="sub-card">
+                <h3 className="settings-pane-title" style={{ marginBottom: 10 }}>
+                  2. What would stop you or make you hesitate before trying it? (Optional)
+                </h3>
+                <div className="assessment-chips">
+                  {ASSESSMENT_HESITATIONS.map((item) => {
+                    const selected = assessment.selectedHesitations.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`assessment-chip${selected ? ' selected' : ''}`}
+                        onClick={() => toggleHesitation(item)}
+                      >
+                        {selected && <Check size={13} />}
+                        <span>{item}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="text"
+                  value={assessment.customHesitation}
+                  onChange={(e) =>
+                    onAssessmentChange({ ...assessment, customHesitation: e.target.value })
+                  }
+                  placeholder="Optional concern we should address honestly on the call…"
+                  aria-label="Custom hesitation or question"
+                  className="assessment-input"
+                />
+              </div>
+            </div>
+
+            <div className="assessment-footer">
+              <label className="consent-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={assessment.shareConsent}
+                  onChange={(e) =>
+                    onAssessmentChange({ ...assessment, shareConsent: e.target.checked })
+                  }
+                />
+                <span>
+                  Optionally attach my selected notes above when booking (unchecked = stays private in your browser only).
+                </span>
+              </label>
+
+              <button
+                type="button"
+                data-testid="assessment-book-cta"
+                className="light-pill-btn"
+                onClick={onOpenConsultation}
+              >
+                <span>Book a free 20-minute consultation</span>
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </motion.div>
+
+          {/* SECTION 13: Footer */}
           <footer className="site-footer">
             <div className="footer-brand">
               <span className="brand-logo footer-logo">
@@ -590,14 +826,29 @@ export function MarketingSections({
                   className="brand-logo-img"
                 />
               </span>
-              <span className="footer-tagline">AI voice agent for local businesses</span>
+              <div className="footer-meta-col">
+                <span className="footer-tagline">
+                  AI voice agent by <strong>ScaleCraft</strong> for HVAC businesses
+                </span>
+                <a href="mailto:scalecarft@gmail.com" className="footer-email-link">
+                  <Mail size={13} />
+                  <span>scalecarft@gmail.com</span>
+                </a>
+              </div>
             </div>
 
             <div className="footer-links">
-              <a href="#product-demo">Workspace</a>
+              <a href="#product-dashboard">Product Dashboard</a>
               <a href="#how-it-works">How it works</a>
-              <a href="#solutions">Solutions</a>
-              <a href="#pricing">Call planner</a>
+              <a href="#integrations">Integrations</a>
+              <a href="#business-impact">Business impact</a>
+              <a href="#faq">FAQ</a>
+              <button type="button" className="footer-legal-btn" onClick={onOpenPrivacy}>
+                Privacy Policy
+              </button>
+              <button type="button" className="footer-legal-btn" onClick={onOpenTerms}>
+                Terms
+              </button>
               <button type="button" className="back-top-btn" onClick={onScrollTop}>
                 <span>Back to top</span>
                 <ArrowUp size={15} />

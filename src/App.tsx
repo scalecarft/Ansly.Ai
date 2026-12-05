@@ -2,21 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
-  Briefcase,
   ChevronDown,
+  Clock,
   Headset,
   Menu,
   Play,
-  Scissors,
+  ShieldCheck,
   Wrench,
   X,
 } from 'lucide-react';
 import { useAgentCutouts } from './ansly/assets';
 import {
   HERO_DESCRIPTION,
+  HERO_HOOK,
   HERO_PERSONAS,
   SECTION_COLORS,
-  type DemoTabId,
+  type ConsolidatedScenarioId,
+  type HvacProblemItem,
   type SampleCallId,
 } from './ansly/data';
 import {
@@ -33,8 +35,10 @@ import {
   type FrameMetrics,
 } from './gloop/math';
 import { TweenEngine } from './gloop/tween';
-import { MarketingSections } from './components/MarketingSections';
-import { ProductDemoSection } from './components/ProductDemoSection';
+import { ConsolidatedDashboardSection } from './components/ConsolidatedDashboardSection';
+import { TrustProofSection } from './components/TrustProofSection';
+import { ProblemSelectorSection } from './components/ProblemSelectorSection';
+import { MarketingSections, type AssessmentState } from './components/MarketingSections';
 import { ShopModals, type ModalKind } from './components/ShopModals';
 
 interface FigurePose {
@@ -55,51 +59,32 @@ const initialPose = (): FigurePose => ({
   filterId: null,
 });
 
-type NavKey = 'features' | 'solutions' | 'how-it-works' | 'integrations' | 'pricing';
-type DropdownKey = 'features' | 'solutions' | null;
+type NavKey = 'product' | 'how-it-works' | 'product-dashboard' | 'integrations' | 'business-impact';
+type DropdownKey = 'product' | null;
 
-const DROPDOWN_DATA: Record<
-  Exclude<DropdownKey, null>,
-  { title: string; desc: string; targetId: string; tab?: DemoTabId }[]
-> = {
-  features: [
-    {
-      title: 'Live Call Workspace',
-      desc: 'Test sample HVAC calls with live audio captions and transcript scrubbing.',
-      targetId: 'product-demo',
-      tab: 'calls',
-    },
-    {
-      title: 'Lead & Booking Capture',
-      desc: 'Automatically qualify callers, log addresses, and reserve calendar visits.',
-      targetId: 'product-demo',
-      tab: 'bookings',
-    },
-    {
-      title: 'SMS & CRM Integrations',
-      desc: 'Push one completed call into Contacts, Calendar, and Messaging instantly.',
-      targetId: 'product-demo',
-      tab: 'integrations',
-    },
-  ],
-  solutions: [
-    {
-      title: 'Home Services & Trades',
-      desc: 'HVAC, plumbing, electrical, and repair dispatch answered on first ring.',
-      targetId: 'solutions',
-    },
-    {
-      title: 'Salons & Studios',
-      desc: 'Book stylists, match treatments, and keep Friday schedules full.',
-      targetId: 'solutions',
-    },
-    {
-      title: 'Professional Offices',
-      desc: 'Handle client consultation intake with structured callback details.',
-      targetId: 'solutions',
-    },
-  ],
-};
+const DROPDOWN_DATA: {
+  title: string;
+  desc: string;
+  targetId: string;
+  scenarioId?: ConsolidatedScenarioId;
+}[] = [
+  {
+    title: 'Product Dashboard',
+    desc: 'Listen to real HVAC calls alongside live qualification and Try Agent.',
+    targetId: 'product-dashboard',
+    scenarioId: 'new-service-request',
+  },
+  {
+    title: 'Real HVAC Conversations',
+    desc: 'Explore 8 HVAC situations from emergency repairs to billing handoffs.',
+    targetId: 'scenarios',
+  },
+  {
+    title: 'Business Rules & Guardrails',
+    desc: 'See how hours, ZIP boundaries, pricing rules, and escalation work.',
+    targetId: 'business-control',
+  },
+];
 
 export default function App() {
   const cutouts = useAgentCutouts();
@@ -108,7 +93,7 @@ export default function App() {
 
   const [displayIdx, setDisplayIdx] = useState(0);
   const [flyDisabled, setFlyDisabled] = useState(false);
-  const [activeNav, setActiveNav] = useState<NavKey>('features');
+  const [activeNav, setActiveNav] = useState<NavKey>('product');
   const [isScrolled, setIsScrolled] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<DropdownKey>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -116,10 +101,20 @@ export default function App() {
   const activeModalRef = useRef<ModalKind>(null);
   activeModalRef.current = activeModal;
 
-  // Shared Demo Workspace state
-  const [demoTab, setDemoTab] = useState<DemoTabId>('calls');
-  const [sampleCall, setSampleCall] = useState<SampleCallId>('repair-booking');
+  // Consolidated Product Dashboard & Try Agent State
+  const [activeScenarioId, setActiveScenarioId] =
+    useState<ConsolidatedScenarioId>('new-service-request');
   const [isCallPlaying, setIsCallPlaying] = useState(false);
+  const [isTryAgentOpen, setIsTryAgentOpen] = useState(false);
+
+  // Optional Section 12 Self-Evaluation State (local until opted-in on consultation booking)
+  const [assessment, setAssessment] = useState<AssessmentState>({
+    selectedBenefits: [],
+    customBenefit: '',
+    selectedHesitations: [],
+    customHesitation: '',
+    shareConsent: false,
+  });
 
   const heroRef = useRef<HTMLElement | null>(null);
   const voiceWordRef = useRef<HTMLDivElement | null>(null);
@@ -131,8 +126,8 @@ export default function App() {
   const vb0BlurRef = useRef<SVGFEGaussianBlurElement | null>(null);
   const vb1BlurRef = useRef<SVGFEGaussianBlurElement | null>(null);
 
-  const mainRefs = useRef<(HTMLDivElement | null)[]>([null, null, null]);
-  const sideRefs = useRef<(HTMLDivElement | null)[]>([null, null, null]);
+  const mainRefs = useRef<(HTMLDivElement | null)[]>([null, null, null, null]);
+  const sideRefs = useRef<(HTMLDivElement | null)[]>([null, null, null, null]);
 
   const metricsRef = useRef<FrameMetrics>(computeFrameMetrics(1440, 900, false));
   const engineRef = useRef<TweenEngine | null>(null);
@@ -150,8 +145,8 @@ export default function App() {
     queuedFlight: false,
     autoTimer: null as number | null,
     nextFilterSlot: 0,
-    mainPose: [initialPose(), initialPose(), initialPose()],
-    sidePose: [initialPose(), initialPose(), initialPose()],
+    mainPose: [initialPose(), initialPose(), initialPose(), initialPose()],
+    sidePose: [initialPose(), initialPose(), initialPose(), initialPose()],
     shadowOpacity: 0,
   });
 
@@ -612,7 +607,7 @@ export default function App() {
   const handleLaunchFlight = useCallback(async () => {
     const st = stateRef.current;
     if (st.reducedMotion) {
-      setActiveModal('trial');
+      setActiveModal('consultation');
       return;
     }
     if (st.isIntroRunning || st.isSwitching) {
@@ -687,14 +682,14 @@ export default function App() {
         targetEl.classList.remove('bump');
       }, 720);
 
-      setActiveModal('trial');
+      setActiveModal('consultation');
 
       await engine.wait(280);
       await dropInMain(idx, 920);
       await engine.wait(260);
       await slideSidekickOut(idx);
     } else {
-      setActiveModal('trial');
+      setActiveModal('consultation');
     }
 
     st.isBuying = false;
@@ -749,7 +744,7 @@ export default function App() {
       if (secId === 'hero') {
         const persona = HERO_PERSONAS[stateRef.current.currentIdx];
         document.documentElement.style.setProperty('--bg', persona.bg);
-        setActiveNav('features');
+        setActiveNav('product');
         scheduleAutoplayRef.current();
       } else {
         clearAutoplay();
@@ -757,11 +752,14 @@ export default function App() {
         if (color) {
           document.documentElement.style.setProperty('--bg', color);
         }
-        if (secId === 'demo') setActiveNav('features');
-        else if (secId === 'how-it-works') setActiveNav('how-it-works');
-        else if (secId === 'solutions') setActiveNav('solutions');
-        else if (secId === 'integrations') setActiveNav('integrations');
-        else if (secId === 'pricing') setActiveNav('pricing');
+        if (secId === 'product-dashboard' || secId === 'trust-proof')
+          setActiveNav('product-dashboard');
+        else if (secId === 'problem-id') setActiveNav('product');
+        else if (secId === 'how-it-works' || secId === 'scenarios') setActiveNav('how-it-works');
+        else if (secId === 'integrations' || secId === 'business-control')
+          setActiveNav('integrations');
+        else if (secId === 'benefits' || secId === 'pricing' || secId === 'faq' || secId === 'assessment')
+          setActiveNav('business-impact');
       }
     };
 
@@ -1064,16 +1062,39 @@ export default function App() {
 
   const currentPersona = HERO_PERSONAS[displayIdx];
 
-  const handlePlaySampleCall = () => {
-    setDemoTab('calls');
-    setSampleCall('repair-booking');
+  const handlePlaySampleCall = (callId: SampleCallId = 'repair-booking') => {
+    setIsTryAgentOpen(false);
+    setActiveScenarioId(callId === 'quote-followup' ? 'pricing-question' : 'new-service-request');
     setIsCallPlaying(true);
-    scrollToSection('product-demo');
+    setActiveNav('product-dashboard');
+    scrollToSection('product-dashboard');
+  };
+
+  const handleOpenTryAgent = () => {
+    setOpenDropdown(null);
+    setMobileMenuOpen(false);
+    setIsCallPlaying(false);
+    setIsTryAgentOpen(true);
+    setActiveNav('product-dashboard');
+    scrollToSection('product-dashboard');
+  };
+
+  const handleProblemAction = (problem: HvacProblemItem) => {
+    if (problem.demoTarget === 'dashboard-repair') {
+      handlePlaySampleCall('repair-booking');
+    } else if (problem.demoTarget === 'dashboard-quote') {
+      handlePlaySampleCall('quote-followup');
+    } else if (problem.demoTarget === 'sandbox-customer') {
+      handleOpenTryAgent();
+    } else if (problem.demoTarget === 'workflow') {
+      scrollToSection('how-it-works');
+    } else {
+      scrollToSection('business-control');
+    }
   };
 
   return (
     <div className="site-shell">
-      {/* Hidden SVG filters for vertical-only motion blur */}
       <svg className="svg-filters" aria-hidden="true">
         <defs>
           <filter id="vb0" x="-20%" y="-40%" width="140%" height="180%">
@@ -1085,7 +1106,7 @@ export default function App() {
         </defs>
       </svg>
 
-      {/* Morphing Header: Squared Architectural on Hero -> Floating Pill on Scroll */}
+      {/* Morphing Navigation Header: Architectural Squared on Hero -> Floating Pill on Scroll */}
       <header className={`nav-wrap rise${isScrolled ? ' scrolled' : ''}`}>
         <nav className={`nav-pill${isScrolled ? ' scrolled' : ''}`} aria-label="Primary navigation">
           <a
@@ -1094,7 +1115,7 @@ export default function App() {
             aria-label="Ansly"
             onClick={(e) => {
               e.preventDefault();
-              setActiveNav('features');
+              setActiveNav('product');
               scrollToSection('hero-stage');
             }}
           >
@@ -1112,36 +1133,31 @@ export default function App() {
           <div className="saas-nav-links">
             <button
               type="button"
-              className={`saas-nav-item${activeNav === 'features' ? ' active' : ''}`}
-              aria-expanded={openDropdown === 'features'}
+              className={`saas-nav-item${activeNav === 'product' ? ' active' : ''}`}
+              aria-expanded={openDropdown === 'product'}
               onClick={() => {
-                setActiveNav('features');
-                setOpenDropdown((d) => (d === 'features' ? null : 'features'));
+                setActiveNav('product');
+                setOpenDropdown((d) => (d === 'product' ? null : 'product'));
               }}
             >
-              <span>Features</span>
+              <span>Product</span>
               <ChevronDown
                 size={14}
                 strokeWidth={1.9}
-                className={`saas-chevron${openDropdown === 'features' ? ' open' : ''}`}
+                className={`saas-chevron${openDropdown === 'product' ? ' open' : ''}`}
               />
             </button>
 
             <button
               type="button"
-              className={`saas-nav-item${activeNav === 'solutions' ? ' active' : ''}`}
-              aria-expanded={openDropdown === 'solutions'}
+              className={`saas-nav-item${activeNav === 'product-dashboard' ? ' active' : ''}`}
               onClick={() => {
-                setActiveNav('solutions');
-                setOpenDropdown((d) => (d === 'solutions' ? null : 'solutions'));
+                setActiveNav('product-dashboard');
+                setIsTryAgentOpen(false);
+                scrollToSection('product-dashboard');
               }}
             >
-              <span>Solutions</span>
-              <ChevronDown
-                size={14}
-                strokeWidth={1.9}
-                className={`saas-chevron${openDropdown === 'solutions' ? ' open' : ''}`}
-              />
+              <span>Product Dashboard</span>
             </button>
 
             <button
@@ -1168,13 +1184,13 @@ export default function App() {
 
             <button
               type="button"
-              className={`saas-nav-item${activeNav === 'pricing' ? ' active' : ''}`}
+              className={`saas-nav-item${activeNav === 'business-impact' ? ' active' : ''}`}
               onClick={() => {
-                setActiveNav('pricing');
-                scrollToSection('pricing');
+                setActiveNav('business-impact');
+                scrollToSection('business-impact');
               }}
             >
-              <span>Call planner</span>
+              <span>Business impact</span>
             </button>
           </div>
 
@@ -1183,38 +1199,26 @@ export default function App() {
 
             <button
               type="button"
-              className="saas-login-btn"
-              onClick={() => {
-                setOpenDropdown(null);
-                setActiveModal('login');
-              }}
+              data-testid="nav-try-agent"
+              className="saas-try-btn"
+              onClick={handleOpenTryAgent}
             >
-              Log in
-            </button>
-
-            <button
-              type="button"
-              className="saas-contact-btn"
-              onClick={() => {
-                setOpenDropdown(null);
-                setActiveModal('contact');
-              }}
-            >
-              <Headset size={16} strokeWidth={1.9} />
-              <span>Contact sales</span>
+              <Headset size={15} strokeWidth={2.1} aria-hidden="true" />
+              <span>Try Agent</span>
             </button>
 
             <button
               ref={navCtaRef}
               type="button"
+              data-testid="nav-book-call"
               className="saas-cta-btn"
               onClick={() => {
                 setOpenDropdown(null);
                 setMobileMenuOpen(false);
-                setActiveModal('trial');
+                setActiveModal('consultation');
               }}
             >
-              <span>Try Ansly free</span>
+              <span>Book a call</span>
               <span className="saas-cta-arrow" aria-hidden="true">
                 {isScrolled ? <ArrowUpRight size={15} strokeWidth={2.2} /> : <ArrowRight size={15} strokeWidth={2.2} />}
               </span>
@@ -1232,16 +1236,19 @@ export default function App() {
           </div>
         </nav>
 
-        {openDropdown && (
-          <div className="saas-dropdown" role="menu" aria-label={`${openDropdown} menu`}>
-            {DROPDOWN_DATA[openDropdown].map((item) => (
+        {openDropdown === 'product' && (
+          <div className="saas-dropdown" role="menu" aria-label="Product sections">
+            {DROPDOWN_DATA.map((item) => (
               <button
                 key={item.title}
                 type="button"
                 className="saas-dropdown-item"
                 role="menuitem"
                 onClick={() => {
-                  if (item.tab) setDemoTab(item.tab);
+                  if (item.scenarioId) {
+                    setIsTryAgentOpen(false);
+                    setActiveScenarioId(item.scenarioId);
+                  }
                   scrollToSection(item.targetId);
                 }}
               >
@@ -1257,9 +1264,12 @@ export default function App() {
             <button
               type="button"
               className="saas-mobile-link"
-              onClick={() => scrollToSection('product-demo')}
+              onClick={() => {
+                setIsTryAgentOpen(false);
+                scrollToSection('product-dashboard');
+              }}
             >
-              <span>Live Call Demo</span>
+              <span>Product Dashboard</span>
               <ArrowRight size={15} />
             </button>
             <button
@@ -1273,14 +1283,6 @@ export default function App() {
             <button
               type="button"
               className="saas-mobile-link"
-              onClick={() => scrollToSection('solutions')}
-            >
-              <span>Solutions</span>
-              <ArrowRight size={15} />
-            </button>
-            <button
-              type="button"
-              className="saas-mobile-link"
               onClick={() => scrollToSection('integrations')}
             >
               <span>Integrations</span>
@@ -1289,28 +1291,36 @@ export default function App() {
             <button
               type="button"
               className="saas-mobile-link"
-              onClick={() => scrollToSection('pricing')}
+              onClick={() => scrollToSection('business-impact')}
             >
-              <span>Call planner</span>
+              <span>Business impact</span>
               <ArrowRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="saas-mobile-link"
+              onClick={handleOpenTryAgent}
+            >
+              <span>Try Agent</span>
+              <Headset size={15} />
             </button>
             <button
               type="button"
               className="saas-mobile-link"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setActiveModal('contact');
+                setActiveModal('consultation');
               }}
             >
-              <span>Contact sales</span>
-              <Headset size={15} />
+              <span>Book a call</span>
+              <ArrowRight size={15} />
             </button>
           </div>
         )}
       </header>
 
       <main>
-        {/* SECTION 1: Kinetic 3D Voice Agent Hero */}
+        {/* SECTION 01: Kinetic 3D Voice Agent Hero */}
         <section
           id="hero-stage"
           ref={heroRef}
@@ -1354,19 +1364,26 @@ export default function App() {
 
             <div className="variant-block rise">
               <span className="premium-pill icon-badge">
-                {currentPersona.id === 'home-services' ? (
+                {currentPersona.id === 'on-a-job' ? (
                   <Wrench size={13} />
-                ) : currentPersona.id === 'salons-studios' ? (
-                  <Scissors size={13} />
+                ) : currentPersona.id === 'office-busy' ? (
+                  <Headset size={13} />
+                ) : currentPersona.id === 'after-hours' ? (
+                  <Clock size={13} />
                 ) : (
-                  <Briefcase size={13} />
+                  <ShieldCheck size={13} />
                 )}
                 <span>{currentPersona.badge}</span>
               </span>
+
+              <h1 className="hero-hook-title" data-testid="hero-hook">
+                {HERO_HOOK}
+              </h1>
+
               <div ref={variantCopyRef} className="variant-copy">
-                <h1 className="variant-name" data-testid="variant-name">
+                <div className="variant-name" data-testid="variant-name">
                   {currentPersona.name}
-                </h1>
+                </div>
                 <p className="variant-spec" data-testid="variant-spec">
                   {currentPersona.spec}
                 </p>
@@ -1382,7 +1399,7 @@ export default function App() {
               <button
                 type="button"
                 className="arrow-btn"
-                aria-label="Previous voice persona"
+                aria-label="Previous HVAC situation"
                 onClick={() => void switchVariant(-1)}
               >
                 <svg
@@ -1399,7 +1416,7 @@ export default function App() {
               <button
                 type="button"
                 className="arrow-btn"
-                aria-label="Next voice persona"
+                aria-label="Next HVAC situation"
                 onClick={() => void switchVariant(1)}
               >
                 <svg
@@ -1419,60 +1436,78 @@ export default function App() {
           {/* Bottom Hero Action Bar */}
           <div className="bottom-bar rise">
             <div className="auth-group">
-              <button type="button" className="ghost-pill hero-play-pill" onClick={handlePlaySampleCall}>
-                <Play size={14} style={{ marginRight: 7 }} />
-                <span>Play sample call</span>
+              <button
+                type="button"
+                data-testid="hero-primary-cta"
+                className="buy-btn hero-test-btn"
+                onClick={handleOpenTryAgent}
+              >
+                Put Ansly to the test
               </button>
               <button
                 type="button"
-                className="ghost-pill"
-                onClick={() => scrollToSection('how-it-works')}
+                className="ghost-pill hero-play-pill"
+                onClick={() => handlePlaySampleCall('repair-booking')}
               >
-                How it works
+                <Play size={14} style={{ marginRight: 7 }} />
+                <span>Hear a sample call</span>
               </button>
             </div>
 
-            <div className="price" aria-label="24/7 Live AI Reception">
-              24/7 Live
+            <div className="price" aria-label="AI Reception for HVAC">
+              HVAC Dispatch
             </div>
 
-            <div className="hero-meta-note">Two sample calls · HVAC reception</div>
+            <div className="hero-meta-note">by ScaleCraft · Built for HVAC teams</div>
 
             <button
               type="button"
-              className="buy-btn"
+              className="ghost-pill hero-consult-pill"
               disabled={flyDisabled}
               onClick={() => void handleLaunchFlight()}
             >
-              Try Ansly Free
+              Book consultation
             </button>
           </div>
         </section>
 
-        {/* SECTION 2: Interactive Receptionist Workspace (Calls, Leads, Bookings, Follow-ups, Integrations + Ask Ashley) */}
-        <ProductDemoSection
-          activeTab={demoTab}
-          onTabChange={setDemoTab}
-          activeCall={sampleCall}
-          onCallChange={setSampleCall}
-          isPlaying={isCallPlaying}
-          onPlayingChange={setIsCallPlaying}
+        {/* SECTION 02: Consolidated Product Experience & Call Dashboard */}
+        <ConsolidatedDashboardSection
           sidekickUrl={cutouts.sidekick.url}
+          activeScenarioId={activeScenarioId}
+          onScenarioChange={setActiveScenarioId}
+          isCallPlaying={isCallPlaying}
+          onPlayingChange={setIsCallPlaying}
+          isTryAgentOpen={isTryAgentOpen}
+          onTryAgentOpenChange={setIsTryAgentOpen}
+          onBookConsultation={() => setActiveModal('consultation')}
         />
 
-        {/* SECTIONS 3-7: How It Works, In Your Business, Integrations, Call Planner, Common Questions & Footer */}
+        {/* Scroll-Animated HVAC Proof Bridge */}
+        <TrustProofSection />
+
+        {/* SECTION 03: Problem Identification */}
+        <ProblemSelectorSection onExploreProblemAction={handleProblemAction} />
+
+        {/* SECTIONS 05–13: Workflow, Scenarios, Benefits, Integrations (Locked), Business Control, Calculator, FAQ, Assessment & Footer */}
         <MarketingSections
           cutouts={cutouts}
-          onOpenIntegrationsDemo={() => {
-            setDemoTab('integrations');
-            scrollToSection('product-demo');
-          }}
-          onOpenTrial={() => setActiveModal('trial')}
+          assessment={assessment}
+          onAssessmentChange={setAssessment}
+          onPlayScenarioAudio={(callId) => handlePlaySampleCall(callId)}
+          onOpenIntegrationsDemo={() => handlePlaySampleCall('repair-booking')}
+          onOpenConsultation={() => setActiveModal('consultation')}
+          onOpenPrivacy={() => setActiveModal('privacy')}
+          onOpenTerms={() => setActiveModal('terms')}
           onScrollTop={() => scrollToSection('hero-stage')}
         />
       </main>
 
-      <ShopModals activeModal={activeModal} onClose={() => setActiveModal(null)} />
+      <ShopModals
+        activeModal={activeModal}
+        assessment={assessment}
+        onClose={() => setActiveModal(null)}
+      />
     </div>
   );
 }

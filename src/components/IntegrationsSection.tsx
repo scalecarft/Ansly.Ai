@@ -3,18 +3,14 @@ import { motion, useScroll, useSpring, useTransform } from 'motion/react';
 import {
   ArrowRight,
   Calendar,
-  Check,
   Code2,
   Layers,
-  MapPin,
   MessageSquare,
   Phone,
-  Settings,
   Sparkles,
   Truck,
-  UserCheck,
 } from 'lucide-react';
-import { BUSINESS_RULES, INTEGRATION_NODES, type BusinessRuleOption } from '../ansly/data';
+import { INTEGRATION_NODES } from '../ansly/data';
 
 interface IntegrationsSectionProps {
   sidekickUrl: string;
@@ -127,22 +123,6 @@ function NodeCategoryIcon({ id }: { id: string }) {
   }
 }
 
-function RuleRowIcon({ id }: { id: BusinessRuleOption['id'] }) {
-  switch (id) {
-    case 'rules':
-      return <Settings size={17} />;
-    case 'area':
-      return <MapPin size={17} />;
-    case 'availability':
-      return <Calendar size={17} />;
-    case 'fallback':
-      return <UserCheck size={17} />;
-    case 'records':
-    default:
-      return <Layers size={17} />;
-  }
-}
-
 function ScrollOrbitNode({
   node,
   idx,
@@ -207,16 +187,6 @@ export function IntegrationsSection({
   onOpenIntegrationsDemo,
 }: IntegrationsSectionProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string>('crm');
-  const [activeRuleId, setActiveRuleId] = useState<BusinessRuleOption['id']>('rules');
-  const [ruleToggleState, setRuleToggleState] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    for (const rule of BUSINESS_RULES) {
-      for (const toggle of rule.toggles) {
-        initial[toggle.id] = toggle.defaultOn;
-      }
-    }
-    return initial;
-  });
 
   const orbitShowcaseRef = useRef<HTMLDivElement | null>(null);
   const { scrollYProgress } = useScroll({
@@ -234,15 +204,7 @@ export function IntegrationsSection({
   const hubScale = useTransform(smoothScroll, [0, 0.48, 1], [0.88, 1.04, 0.98]);
   const hubLiftY = useTransform(smoothScroll, [0, 0.5, 1], [22, 0, -14]);
 
-  const activeRule = BUSINESS_RULES.find((r) => r.id === activeRuleId) || BUSINESS_RULES[0];
   const selectedNode = INTEGRATION_NODES.find((n) => n.id === selectedNodeId) || INTEGRATION_NODES[0];
-
-  const handleToggleRule = (toggleId: string) => {
-    setRuleToggleState((prev) => ({
-      ...prev,
-      [toggleId]: !prev[toggleId],
-    }));
-  };
 
   return (
     <section
@@ -368,92 +330,6 @@ export function IntegrationsSection({
                 <span>Inspect live call sync</span>
                 <ArrowRight size={15} />
               </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Keep Control of Your Business Interactive Rules Panel */}
-        <div className="glass-surface control-panel-wrap">
-          <div className="control-left-copy">
-            <h3 className="control-title">Keep control of your business.</h3>
-            <p className="control-sub">
-              Set the rules, define availability, and make sure Ansly works exactly the way your business operates.
-            </p>
-          </div>
-
-          <div className="control-rules-list" role="tablist" aria-label="Business configuration categories">
-            {BUSINESS_RULES.map((rule) => {
-              const active = activeRuleId === rule.id;
-              return (
-                <button
-                  key={rule.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`control-rule-row${active ? ' active' : ''}`}
-                  onClick={() => setActiveRuleId(rule.id)}
-                >
-                  <span className="control-rule-icon">
-                    <RuleRowIcon id={rule.id} />
-                  </span>
-                  <div className="control-rule-text">
-                    <strong>{rule.title}</strong>
-                    <span>{rule.description}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Interactive Settings Mockup Card */}
-          <div className="control-settings-card" role="tabpanel" aria-label={`${activeRule.title} settings`}>
-            <div className="settings-card-header">
-              <span className="brand-logo settings-card-logo">
-                <img
-                  src="/assets/aistudio/White_Rounded_Futuristic__Ansly__Wordmark__1__fbebc62f.png"
-                  alt="Ansly"
-                  className="brand-logo-img"
-                />
-              </span>
-              <span className="settings-card-label">Business Settings</span>
-            </div>
-
-            <div className="settings-card-body">
-              <div className="settings-sidebar-mini" aria-hidden="true">
-                {BUSINESS_RULES.map((r) => (
-                  <div
-                    key={r.id}
-                    className={`settings-mini-nav${r.id === activeRuleId ? ' current' : ''}`}
-                  >
-                    <RuleRowIcon id={r.id} />
-                    <span>{r.title.split(' ')[0]}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="settings-toggles-pane">
-                <h4 className="settings-pane-title">{activeRule.panelTitle}</h4>
-                <div className="settings-toggles-list">
-                  {activeRule.toggles.map((t) => {
-                    const checked = Boolean(ruleToggleState[t.id]);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="switch"
-                        aria-checked={checked}
-                        className={`settings-toggle-item${checked ? ' on' : ''}`}
-                        onClick={() => handleToggleRule(t.id)}
-                      >
-                        <span className={`settings-check-circle${checked ? ' on' : ''}`}>
-                          {checked && <Check size={12} strokeWidth={3} />}
-                        </span>
-                        <span className="settings-toggle-label">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
           </div>
         </div>

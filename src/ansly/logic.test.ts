@@ -1,13 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { removeWhiteBackgroundFromImageData } from './cutout';
-import { ANSLY_QA, DEMO_TABS, SAMPLE_CALLS, VERTICAL_SOLUTIONS, HERO_PERSONAS, FAQ_ITEMS, INTEGRATION_NODES, BUSINESS_RULES } from './data';
-import { computeCallBrief, formatCallClock, getActiveTranscriptCueIndex, PLANNER_PRESETS } from './planner';
+import {
+  ASSESSMENT_BENEFITS,
+  ASSESSMENT_HESITATIONS,
+  BENEFITS_TIMELINE,
+  BUSINESS_RULES,
+  CONSOLIDATED_SCENARIOS,
+  DASHBOARD_PILLARS,
+  DEMO_TABS,
+  FAQ_ITEMS,
+  HERO_PERSONAS,
+  HOW_IT_WORKS_STAGES,
+  HVAC_OEM_BRANDS,
+  HVAC_PROBLEMS,
+  HVAC_SCENARIOS,
+  INTEGRATION_NODES,
+  SAMPLE_CALLS,
+  SANDBOX_PROMPTS,
+  TRUST_METRICS,
+  WORKFLOW_OUTCOMES,
+} from './data';
+import {
+  computeCallBrief,
+  formatCallClock,
+  getActiveTranscriptCueIndex,
+  PLANNER_PRESETS,
+} from './planner';
 import { CALL_VOICE_MANIFESTS } from './callScripts';
+import { getRetellDeploymentConfig, RETELL_DEPLOYMENT_CHECKLIST } from './retellConfig';
 import { computeTranscriptViewState, isOutcomeConfirmed } from './transcript';
 
 test('removeWhiteBackgroundFromImageData clears border white pixels while keeping interior highlights', () => {
-  // 5x5 RGBA image: white border around a 3x3 dark outline holding a white interior highlight at (2,2)
   const w = 5;
   const h = 5;
   const data = new Uint8ClampedArray(w * h * 4);
@@ -26,65 +50,49 @@ test('removeWhiteBackgroundFromImageData clears border white pixels while keepin
     }
   }
 
-  // Dark 3x3 ring (1..3, 1..3)
   for (let y = 1; y <= 3; y++) {
     for (let x = 1; x <= 3; x++) {
       setPx(x, y, 40, 80, 180, 255);
     }
   }
-  // Pure white interior eye highlight at (2, 2)
   setPx(2, 2, 255, 255, 255, 255);
 
   const bounds = removeWhiteBackgroundFromImageData(data, w, h);
 
-  // Corner exterior white pixel should be transparent
   assert.equal(data[3], 0);
-  // Dark ring pixel at (1, 1) stays opaque
   assert.equal(data[(1 * w + 1) * 4 + 3], 255);
-  // Interior white highlight at (2, 2) stays opaque (enclosed by dark ring)
   assert.equal(data[(2 * w + 2) * 4 + 3], 255);
-  // Tight bounding box should be [1..3] -> 3x3
   assert.deepEqual(bounds, { minX: 1, minY: 1, maxX: 3, maxY: 3, width: 3, height: 3 });
 });
 
-test('computeCallBrief calculates monthly call coverage, utilization, and greeting tones accurately', () => {
-  const defaultBrief = computeCallBrief({
+test('computeCallBrief calculates all 5 V2 HVAC impact formulas accurately', () => {
+  const brief = computeCallBrief({
     businessName: '',
-    callsPerDay: 15,
+    callsPerDay: 20,
+    daysPerMonth: 25,
     minutesPerCall: 3,
-    daysPerMonth: 22,
+    missedCallPct: 30,
+    recoverablePct: 50,
+    conversionRatePct: 40,
+    avgJobRevenue: 400,
+    tone: 'warm',
   });
-  assert.equal(defaultBrief.cleanBusinessName, 'Cherry Hill Heating & Cooling');
-  assert.equal(defaultBrief.monthlyCalls, 330);
-  assert.equal(defaultBrief.monthlyMinutes, 990);
-  assert.equal(defaultBrief.hoursSaved, 16.5);
-  assert.equal(defaultBrief.missedCallsPrevented, 106);
-  assert.equal(defaultBrief.coverageUtilizationPct, 28);
-  assert.equal(defaultBrief.recommendedPlan, 'Growth');
-  assert.ok(defaultBrief.greetingScript.includes('Cherry Hill Heating & Cooling'));
-  assert.ok(defaultBrief.greetingScript.includes('Ansly'));
-  assert.equal(defaultBrief.greetingScript.includes('Ashley'), false);
 
-  const starterBrief = computeCallBrief({
-    businessName: 'Studio Verde',
-    callsPerDay: 5,
-    minutesPerCall: 2,
-    daysPerMonth: 20,
-    tone: 'dispatch',
-  });
-  assert.equal(starterBrief.monthlyMinutes, 200);
-  assert.equal(starterBrief.recommendedPlan, 'Starter');
-  assert.ok(starterBrief.greetingScript.includes('dispatch'));
-
-  const scaleBrief = computeCallBrief({
-    businessName: 'Metro Group',
-    callsPerDay: 60,
-    minutesPerCall: 4,
-    daysPerMonth: 24,
-    tone: 'executive',
-  });
-  assert.equal(scaleBrief.recommendedPlan, 'Scale');
-  assert.ok(scaleBrief.greetingScript.includes('virtual coordinator'));
+  // 20 * 25 = 500 monthly calls
+  assert.equal(brief.cleanBusinessName, 'Northline Heating & Air');
+  assert.equal(brief.monthlyCalls, 500);
+  // 500 * 3 = 1500 min => 25.0 hrs
+  assert.equal(brief.monthlyMinutes, 1500);
+  assert.equal(brief.monthlyCallWorkloadHours, 25);
+  // 500 * 0.30 * 0.50 = 75 recovered calls
+  assert.equal(brief.potentialRecoveredCalls, 75);
+  // 75 * 0.40 = 30 additional jobs
+  assert.equal(brief.potentialAdditionalJobs, 30);
+  // 30 * 400 = $12,000 illustrative revenue opportunity
+  assert.equal(brief.illustrativeRevenueOpportunity, 12000);
+  assert.ok(brief.greetingScript.includes('Northline Heating & Air'));
+  assert.ok(brief.briefText.includes('NOT GUARANTEED RESULTS OR PROFIT'));
+  assert.equal(brief.greetingScript.includes('Ashley'), false);
 });
 
 test('transcript cue lookup and clock formatting match sample call timelines', () => {
@@ -103,43 +111,111 @@ test('word-by-word transcript state starts blank, reveals words cleanly, holds p
   const repair = CALL_VOICE_MANIFESTS['repair-booking'];
   const quote = CALL_VOICE_MANIFESTS['quote-followup'];
 
-  // Blank before Play is pressed
   const blank = computeTranscriptViewState(repair.turns, 0, false);
   assert.equal(blank.visibleTurns.length, 0);
   assert.equal(blank.activeSpeaker, null);
   assert.equal(isOutcomeConfirmed(repair.outcomeConfirmedAtSec, 0, false), false);
 
-  // Opening word when Play begins
   const opening = computeTranscriptViewState(repair.turns, 0.05, true);
   assert.equal(opening.visibleTurns.length, 1);
   assert.equal(opening.activeSpeaker, 'Ansly');
   assert.equal(opening.visibleTurns[0].visibleWords[0].text, 'Thanks');
   assert.equal(opening.visibleTurns[0].visibleWords[0].isCurrent, true);
 
-  // Inter-turn pause after Ansly's opening question (around 6.75s) keeps words visible
   const inPause = computeTranscriptViewState(repair.turns, 6.75, true);
   assert.equal(inPause.visibleTurns.length, 1);
   assert.equal(inPause.isPausedBetweenTurns, true);
   assert.equal(inPause.visibleTurns[0].visibleWords.length, repair.turns[0].words.length);
 
-  // Switches speaker label when Jamie speaks
   const jamieTurn = computeTranscriptViewState(repair.turns, 7.5, true);
   assert.equal(jamieTurn.visibleTurns.length, 2);
   assert.equal(jamieTurn.activeSpeaker, 'Jamie');
 
-  // Outcome triggers right when Ansly confirms booking/callback
-  assert.equal(isOutcomeConfirmed(repair.outcomeConfirmedAtSec, repair.outcomeConfirmedAtSec - 1, true), false);
-  assert.equal(isOutcomeConfirmed(repair.outcomeConfirmedAtSec, repair.outcomeConfirmedAtSec + 0.1, true), true);
-  assert.equal(isOutcomeConfirmed(quote.outcomeConfirmedAtSec, quote.outcomeConfirmedAtSec + 0.1, true), true);
+  assert.equal(
+    isOutcomeConfirmed(repair.outcomeConfirmedAtSec, repair.outcomeConfirmedAtSec - 1, true),
+    false,
+  );
+  assert.equal(
+    isOutcomeConfirmed(repair.outcomeConfirmedAtSec, repair.outcomeConfirmedAtSec + 0.1, true),
+    true,
+  );
+  assert.equal(
+    isOutcomeConfirmed(quote.outcomeConfirmedAtSec, quote.outcomeConfirmedAtSec + 0.1, true),
+    true,
+  );
 });
 
-test('ansly content dataset covers personas, verticals, workflow nodes, rule toggles, presets, tabs, and FAQs', () => {
-  assert.equal(HERO_PERSONAS.length, 3);
-  assert.equal(VERTICAL_SOLUTIONS.length, 3);
+test('ansly V2 HVAC funnel datasets satisfy section specifications and contain zero non-HVAC terminology', () => {
+  assert.equal(HERO_PERSONAS.length, 4);
+  assert.equal(TRUST_METRICS.length, 4);
+  assert.equal(HVAC_OEM_BRANDS.length, 6);
+  assert.equal(SANDBOX_PROMPTS.owner.length, 4);
+  assert.equal(SANDBOX_PROMPTS.customer.length, 4);
+  assert.equal(HVAC_PROBLEMS.length, 6);
+  assert.equal(DEMO_TABS.length, 5);
+  assert.equal(HOW_IT_WORKS_STAGES.length, 4);
+  assert.equal(WORKFLOW_OUTCOMES.length, 4);
+  assert.equal(HVAC_SCENARIOS.length, 8);
+  assert.equal(BENEFITS_TIMELINE.length, 5);
   assert.equal(INTEGRATION_NODES.length, 6);
-  assert.equal(BUSINESS_RULES.length, 5);
-  assert.equal(PLANNER_PRESETS.length, 3);
-  assert.equal(FAQ_ITEMS.length, 6);
-  assert.equal(DEMO_TABS.some((t) => t.id === 'ask-ansly'), true);
-  assert.equal(ANSLY_QA.length, 6);
+  assert.equal(BUSINESS_RULES.length, 7);
+  assert.equal(PLANNER_PRESETS.length, 4);
+  assert.equal(FAQ_ITEMS.length, 12);
+  assert.ok(ASSESSMENT_BENEFITS.length >= 4);
+  assert.ok(ASSESSMENT_HESITATIONS.length >= 4);
+
+  // Guard against stray salon / ashley leakage in data strings
+  const serialized = JSON.stringify({
+    HERO_PERSONAS,
+    HVAC_PROBLEMS,
+    HOW_IT_WORKS_STAGES,
+    HVAC_SCENARIOS,
+    BENEFITS_TIMELINE,
+    BUSINESS_RULES,
+    FAQ_ITEMS,
+    CONSOLIDATED_SCENARIOS,
+    DASHBOARD_PILLARS,
+  }).toLowerCase();
+  assert.equal(serialized.includes('salon'), false);
+  assert.equal(serialized.includes('ashley'), false);
 });
+
+test('consolidated product dashboard scenarios and pre-deployment Retell config meet specification', () => {
+  assert.equal(CONSOLIDATED_SCENARIOS.length, 7);
+  assert.deepEqual(
+    CONSOLIDATED_SCENARIOS.map((s) => s.title),
+    [
+      'New service request',
+      'Rescheduling and cancellation',
+      'Frustrated customer',
+      'Fully booked schedule',
+      'After-hours inquiry',
+      'Pricing question',
+      'Returning customer',
+    ],
+  );
+
+  const recorded = CONSOLIDATED_SCENARIOS.filter((s) => s.kind === 'recorded');
+  const illustrative = CONSOLIDATED_SCENARIOS.filter((s) => s.kind === 'illustrative');
+  assert.equal(recorded.length, 2);
+  assert.equal(illustrative.length, 5);
+  assert.equal(recorded[0].sampleCallId, 'repair-booking');
+  assert.equal(recorded[1].sampleCallId, 'quote-followup');
+
+  for (const s of CONSOLIDATED_SCENARIOS) {
+    assert.ok(s.turns.length >= 3);
+    assert.ok(s.fields.length === 4);
+    assert.ok(s.outcomeTitle.length > 0);
+    assert.ok(s.shopMeaning.length > 0);
+  }
+
+  assert.equal(DASHBOARD_PILLARS.length, 4);
+
+  const retellCfg = getRetellDeploymentConfig();
+  assert.equal(retellCfg.isConfigured, false);
+  assert.equal(retellCfg.agentId, null);
+  assert.equal(retellCfg.environmentLabel, 'Awaiting Retell deployment config');
+  assert.equal(retellCfg.tokenEndpoint, '/api/retell/create-web-call');
+  assert.ok(RETELL_DEPLOYMENT_CHECKLIST.length >= 3);
+});
+

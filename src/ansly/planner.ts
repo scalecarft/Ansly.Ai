@@ -7,64 +7,103 @@ export interface CallPlannerInput {
   callsPerDay: number;
   minutesPerCall: number;
   daysPerMonth: number;
+  missedCallPct: number;
+  recoverablePct: number;
+  conversionRatePct: number;
+  avgJobRevenue: number;
   tone?: GreetingTone;
 }
 
 export interface CallBriefResult {
   cleanBusinessName: string;
+  callsPerDay: number;
+  minutesPerCall: number;
+  daysPerMonth: number;
+  missedCallPct: number;
+  recoverablePct: number;
+  conversionRatePct: number;
+  avgJobRevenue: number;
   monthlyCalls: number;
   monthlyMinutes: number;
-  hoursSaved: number;
-  weeklyHoursSaved: number;
-  missedCallsPrevented: number;
-  coverageUtilizationPct: number;
-  recommendedPlan: 'Starter' | 'Growth' | 'Scale';
+  monthlyCallWorkloadHours: number;
+  potentialRecoveredCalls: number;
+  potentialAdditionalJobs: number;
+  illustrativeRevenueOpportunity: number;
   tone: GreetingTone;
   greetingScript: string;
   briefText: string;
 }
 
 export interface PlannerPreset {
-  id: string;
+  id: 'owner-operator' | 'small-team' | 'growing-hvac' | 'custom';
   label: string;
   businessName: string;
   callsPerDay: number;
-  minutesPerCall: number;
   daysPerMonth: number;
+  minutesPerCall: number;
+  missedCallPct: number;
+  recoverablePct: number;
+  conversionRatePct: number;
+  avgJobRevenue: number;
   tone: GreetingTone;
 }
 
 export const PLANNER_PRESETS: PlannerPreset[] = [
   {
-    id: 'hvac',
-    label: 'Home Services',
-    businessName: 'Cherry Hill Heating & Cooling',
-    callsPerDay: 15,
+    id: 'owner-operator',
+    label: 'Owner-operator',
+    businessName: 'Northline Heating & Air',
+    callsPerDay: 8,
+    daysPerMonth: 24,
     minutesPerCall: 3,
-    daysPerMonth: 22,
-    tone: 'dispatch',
-  },
-  {
-    id: 'salon',
-    label: 'Salon & Studio',
-    businessName: 'Atelier Lumina Studio',
-    callsPerDay: 24,
-    minutesPerCall: 3,
-    daysPerMonth: 26,
+    missedCallPct: 35,
+    recoverablePct: 60,
+    conversionRatePct: 45,
+    avgJobRevenue: 320,
     tone: 'warm',
   },
   {
-    id: 'office',
-    label: 'Multi-Team Office',
-    businessName: 'Crestline Property Group',
-    callsPerDay: 48,
+    id: 'small-team',
+    label: 'Small HVAC team',
+    businessName: 'Cherry Hill Heating & Cooling',
+    callsPerDay: 18,
+    daysPerMonth: 25,
+    minutesPerCall: 3,
+    missedCallPct: 28,
+    recoverablePct: 65,
+    conversionRatePct: 45,
+    avgJobRevenue: 380,
+    tone: 'dispatch',
+  },
+  {
+    id: 'growing-hvac',
+    label: 'Growing HVAC company',
+    businessName: 'Crestline Mechanical & HVAC',
+    callsPerDay: 42,
+    daysPerMonth: 26,
     minutesPerCall: 4,
-    daysPerMonth: 24,
+    missedCallPct: 22,
+    recoverablePct: 70,
+    conversionRatePct: 40,
+    avgJobRevenue: 450,
     tone: 'executive',
+  },
+  {
+    id: 'custom',
+    label: 'Custom business',
+    businessName: 'Your HVAC Company',
+    callsPerDay: 15,
+    daysPerMonth: 22,
+    minutesPerCall: 3,
+    missedCallPct: 25,
+    recoverablePct: 60,
+    conversionRatePct: 40,
+    avgJobRevenue: 350,
+    tone: 'warm',
   },
 ];
 
-export function clampPositiveInt(value: number, min: number, max: number, fallback: number): number {
+export function clampNumber(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, Math.round(value)));
 }
@@ -72,74 +111,82 @@ export function clampPositiveInt(value: number, min: number, max: number, fallba
 export function buildGreetingScript(cleanBusinessName: string, tone: GreetingTone): string {
   switch (tone) {
     case 'dispatch':
-      return `“You’ve reached ${cleanBusinessName} dispatch — this is Ansly. Share your address and what needs service, and I’ll lock in our next available technician.”`;
+      return `“You’ve reached ${cleanBusinessName} dispatch — I’m Ansly, the automated receptionist. Share your service address and whether it’s cooling or heating, and I’ll check our next technician window.”`;
     case 'executive':
-      return `“Good day and thank you for calling ${cleanBusinessName}. This is Ansly, your virtual coordinator — how may I schedule or direct your inquiry?”`;
+      return `“Thank you for calling ${cleanBusinessName}. I’m Ansly, the automated coordinator — are you calling for a service repair, maintenance, or an installation estimate?”`;
     case 'warm':
     default:
-      return `“Thanks for calling ${cleanBusinessName}, this is Ansly. I can book your visit, capture repair notes, or arrange a quick callback — how can I help today?”`;
+      return `“Thanks for calling ${cleanBusinessName}, I’m Ansly. I can collect your heating or cooling issue, check service availability, or arrange a callback from the team — how can I help today?”`;
   }
 }
 
 export function computeCallBrief(input: CallPlannerInput): CallBriefResult {
-  const cleanBusinessName = input.businessName.trim() || 'Cherry Hill Heating & Cooling';
-  const callsPerDay = clampPositiveInt(input.callsPerDay, 1, 500, 15);
-  const minutesPerCall = clampPositiveInt(input.minutesPerCall, 1, 30, 3);
-  const daysPerMonth = clampPositiveInt(input.daysPerMonth, 1, 31, 22);
+  const cleanBusinessName = input.businessName.trim() || 'Northline Heating & Air';
+  const callsPerDay = clampNumber(input.callsPerDay, 1, 500, 18);
+  const minutesPerCall = clampNumber(input.minutesPerCall, 1, 30, 3);
+  const daysPerMonth = clampNumber(input.daysPerMonth, 1, 31, 25);
+  const missedCallPct = clampNumber(input.missedCallPct, 0, 100, 28);
+  const recoverablePct = clampNumber(input.recoverablePct, 0, 100, 65);
+  const conversionRatePct = clampNumber(input.conversionRatePct, 0, 100, 45);
+  const avgJobRevenue = clampNumber(input.avgJobRevenue, 50, 15000, 380);
   const tone: GreetingTone = input.tone ?? 'warm';
 
+  // Exact Section 10 formulas
   const monthlyCalls = callsPerDay * daysPerMonth;
   const monthlyMinutes = monthlyCalls * minutesPerCall;
-  const hoursSaved = Math.round((monthlyMinutes / 60) * 10) / 10;
-  const weeklyHoursSaved = Math.round((hoursSaved / 4.3) * 10) / 10;
-  const missedCallsPrevented = Math.max(1, Math.round(monthlyCalls * 0.32));
-
-  let recommendedPlan: CallBriefResult['recommendedPlan'] = 'Starter';
-  let tierCapacityMinutes = 500;
-  if (monthlyMinutes > 3500) {
-    recommendedPlan = 'Scale';
-    tierCapacityMinutes = 10000;
-  } else if (monthlyMinutes > 500) {
-    recommendedPlan = 'Growth';
-    tierCapacityMinutes = 3500;
-  }
-
-  const coverageUtilizationPct = Math.min(
-    100,
-    Math.max(8, Math.round((monthlyMinutes / tierCapacityMinutes) * 100)),
-  );
+  const monthlyCallWorkloadHours = Math.round(((monthlyCalls * minutesPerCall) / 60) * 10) / 10;
+  const potentialRecoveredCalls =
+    Math.round(monthlyCalls * (missedCallPct / 100) * (recoverablePct / 100) * 10) / 10;
+  const potentialAdditionalJobs =
+    Math.round(potentialRecoveredCalls * (conversionRatePct / 100) * 10) / 10;
+  const illustrativeRevenueOpportunity = Math.round(potentialAdditionalJobs * avgJobRevenue);
 
   const greetingScript = buildGreetingScript(cleanBusinessName, tone);
 
   const briefText = [
-    `ANSLY AI VOICE RECEPTIONIST BRIEF`,
+    `ANSLY BY SCALECRAFT — HVAC CALL COVERAGE & IMPACT WORKSHEET`,
     `Business: ${cleanBusinessName}`,
     `Voice style: ${tone}`,
     `----------------------------------------`,
-    `Daily incoming calls: ${callsPerDay}`,
-    `Average minutes per call: ${minutesPerCall}`,
-    `Active days per month: ${daysPerMonth}`,
+    `ASSUMPTIONS ENTERED`,
+    `Incoming calls per day: ${callsPerDay}`,
+    `Operating days per month: ${daysPerMonth}`,
+    `Average call duration: ${minutesPerCall} min`,
+    `Estimated missed-call rate: ${missedCallPct}%`,
+    `Assumed recoverable-call rate: ${recoverablePct}%`,
+    `Recovered call-to-job conversion rate: ${conversionRatePct}%`,
+    `Average revenue per job: $${avgJobRevenue.toLocaleString()}`,
     ``,
-    `ESTIMATED COVERAGE`,
-    `Monthly calls answered: ${monthlyCalls.toLocaleString()} calls`,
-    `Monthly AI voice minutes: ${monthlyMinutes.toLocaleString()} min`,
-    `Staff phone time saved: ~${hoursSaved} hrs/mo (${weeklyHoursSaved} hrs/wk)`,
-    `Estimated missed calls prevented: ~${missedCallsPrevented} calls/mo`,
-    `Recommended tier: ${recommendedPlan} (${coverageUtilizationPct}% tier load)`,
+    `ILLUSTRATIVE WORKSHEET OUTPUTS (NOT GUARANTEED RESULTS OR PROFIT)`,
+    `Monthly calls: ${monthlyCalls.toLocaleString()} calls`,
+    `Estimated monthly call workload: ${monthlyCallWorkloadHours} hrs (${monthlyMinutes.toLocaleString()} min)`,
+    `Potential recovered calls: ${potentialRecoveredCalls}`,
+    `Potential additional jobs: ${potentialAdditionalJobs}`,
+    `Illustrative revenue opportunity: $${illustrativeRevenueOpportunity.toLocaleString()}`,
     ``,
-    `CUSTOM AI GREETING`,
+    `DISCLOSURE`,
+    `Figures are planning illustrations derived strictly from the assumptions above.`,
+    `They do not represent guaranteed time savings, actual bookings, or profit.`,
+    ``,
+    `SAMPLE HVAC GREETING`,
     greetingScript,
   ].join('\n');
 
   return {
     cleanBusinessName,
+    callsPerDay,
+    minutesPerCall,
+    daysPerMonth,
+    missedCallPct,
+    recoverablePct,
+    conversionRatePct,
+    avgJobRevenue,
     monthlyCalls,
     monthlyMinutes,
-    hoursSaved,
-    weeklyHoursSaved,
-    missedCallsPrevented,
-    coverageUtilizationPct,
-    recommendedPlan,
+    monthlyCallWorkloadHours,
+    potentialRecoveredCalls,
+    potentialAdditionalJobs,
+    illustrativeRevenueOpportunity,
     tone,
     greetingScript,
     briefText,
